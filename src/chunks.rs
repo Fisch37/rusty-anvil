@@ -8,12 +8,14 @@ use flate2::bufread::{GzDecoder, ZlibDecoder};
 use crate::chunks::heightmaps::{Heightmap, HeightmapType};
 use crate::error::{malformed_chunk_str, ChunkLoadError};
 use crate::error::ChunkLoadError::*;
-use crate::chunks::sections::ChunkSection;
+use crate::chunks::sections::{BlockState, ChunkSection};
 
 pub mod sections;
 pub mod iterators;
 pub mod heightmaps;
 mod utils;
+
+const CHUNK_HEIGHT: i16 = 16;
 
 #[derive(Debug, TryFromRepr)]
 #[repr(u8)]
@@ -119,6 +121,15 @@ impl Chunk {
         })
     }
 
+    pub fn load(&'_ self) -> Result<LoadedChunk<'_>, ChunkLoadError> {
+        let it = self.get_subchunks()?;
+        let mut sections = Vec::with_capacity(it.len());
+        for s in it {
+            sections.push(s?);
+        }
+        Ok(LoadedChunk { sections })
+    }
+
     pub fn get_subchunks(&self) -> Result<SectionIterator<'_>, ChunkLoadError> {
         self.get_sections().map(|sections| SectionIterator {
             section_tags: sections.iter()
@@ -155,5 +166,30 @@ impl<'a> Iterator for SectionIterator<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         self.section_tags.next().map(|tag| parse_chunk(tag))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.len(), Some(self.len()))
+    }
+}
+impl<'a> ExactSizeIterator for SectionIterator<'a> {
+    fn len(&self) -> usize {
+        self.section_tags.len()
+    }
+}
+
+pub struct LoadedChunk<'a> {
+    // sections are contiguous and uniformly sized
+    sections: Vec<ChunkSection<'a>>
+}
+impl<'a> LoadedChunk<'a> {
+    pub fn get_block(&'a self, x: u8, y: i16, z: u8) -> Option<&'a BlockState<'a>> {
+        let lowest_y = self.sections[0].y as i16 * CHUNK_HEIGHT;
+        let target_section: usize = ((y - lowest_y) / CHUNK_HEIGHT)
+            .try_into().ok()?;
+        let target_section = self.sections.get(target_section)?;
+        let chunk_relative_y: u8 = (y - (target_section.y as i16 * CHUNK_HEIGHT))
+            .try_into().expect("mathematical error in rusty-anvil: Failed to convert y coordinate into chunk-relative y");
+        Some(target_section.blocks.get_block(x, chunk_relative_y, z))
     }
 }
