@@ -26,7 +26,7 @@ pub struct Heightmap<'a> {
 }
 impl<'a> Heightmap<'a> {
     pub fn new(data: &'a Vec<i64>) -> Self {
-        Heightmap { data: data }
+        Heightmap { data }
     }
 
     /// Returns the distance from the world floor at the relative xz position in a chunk.

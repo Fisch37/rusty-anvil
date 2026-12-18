@@ -22,7 +22,7 @@ impl<R: Read + Seek> RegionFileReader<R> {
         Ok(RegionFileReader {
             location_table: LocationTable::read(&mut reader)?,
             timestamp_table: TimestampTable::read(&mut reader)?,
-            reader: reader // order is weird because of mutable borrows above
+            reader // order is weird because of mutable borrows above
         })
     }
 
@@ -46,7 +46,7 @@ impl<R: Read + Seek> RegionFileReader<R> {
         let mut buf = vec![0u8; size];
         self.reader.read_exact(&mut buf)?;
 
-        Ok(Chunk::read(&buf)?)
+        Chunk::read(&buf)
     }
 
     pub fn get_chunks(&mut self) -> impl Iterator<Item = ([u8; 2], Option<Result<Chunk, ChunkLoadError>>)> {

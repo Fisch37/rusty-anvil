@@ -10,7 +10,7 @@ pub struct BlockIter<'a> {
 impl<'a> BlockIter<'a> {
     pub(super) fn new(section: &'a SectionBlocks<'a>) -> Self {
         BlockIter {
-            section: section,
+            section,
             values_returned: 0,
             bits_per_block: calculate_bits_per_block(&section.palette),
             array_index: 0,
@@ -35,7 +35,7 @@ impl<'a> Iterator for BlockIter<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         self.values_returned += 1;
         let block_index;
-        if self.section.data.len() == 0 {
+        if self.section.data.is_empty() {
             block_index = if self.values_returned > 4096 { None } else { Some(0) };
         } else {
             block_index = self.section.data.get(self.array_index)

@@ -9,10 +9,10 @@ pub(crate) fn unpack_value<I>(value: i64, offset: u8, bits_per_value: u8) -> I
     //  right-shifting on signed types preserves the sign in Rust (c.f. Arithmetic Shift)
     //  this would cause massive problems. 
     //  Converting to u64 beforhand ensures logical shifting is used instead.
-    return ((value as u64 & mask) >> offset).try_into().unwrap();
+    ((value as u64 & mask) >> offset).try_into().unwrap()
 }
 
-pub(crate) fn calculate_bits_per_block<'a>(palette: &Vec<BlockState<'a>>) -> u8 {
+pub(crate) fn calculate_bits_per_block<'a>(palette: &[BlockState<'a>]) -> u8 {
     let x = palette.len() - 1;
     // TODO: Is this really the fastest way to do it?
     ((x.checked_ilog2().unwrap_or(0) + 1) as u8).max(4)

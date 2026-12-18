@@ -63,8 +63,8 @@ impl TryFrom<&str> for ChunkStatus {
     }
 }
 
-const HEIGHTMAPS_KEY: &'static str = "Heightmaps";
-const STATUS_KEY: &'static str = "Status";
+const HEIGHTMAPS_KEY: &str = "Heightmaps";
+const STATUS_KEY: &str = "Status";
 
 #[derive(Debug)]
 pub struct Chunk {
@@ -148,14 +148,14 @@ impl Chunk {
     pub fn get_heightmap(&self, heightmap: HeightmapType) -> Option<Heightmap<'_>> {
         self.data.get_compound(HEIGHTMAPS_KEY).unwrap()
             .get_long_array(heightmap.get_identifier())
-            .map(|nbt| Heightmap::new(nbt))
+            .map(Heightmap::new)
     }
 }
 
 fn parse_chunk<'a>(tag: &'a NbtTag) -> Result<ChunkSection<'a>, ChunkLoadError> {
     tag.extract_compound()
         .ok_or_else(malformed_chunk_str("Chunk section is not a compound"))
-        .and_then(|compound| ChunkSection::new(compound))
+        .and_then(ChunkSection::new)
 }
 
 pub struct SectionIterator<'a> {
@@ -165,7 +165,7 @@ impl<'a> Iterator for SectionIterator<'a> {
     type Item = Result<ChunkSection<'a>, ChunkLoadError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.section_tags.next().map(|tag| parse_chunk(tag))
+        self.section_tags.next().map(parse_chunk)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {

@@ -46,7 +46,7 @@ impl<'a> SectionBlocks<'a> {
             }
         };
         Ok(Self {
-            palette: palette,
+            palette,
             data: compound.get_long_array("data")
                 .unwrap_or(&EMPTY_VEC_I64)
         })
@@ -88,7 +88,7 @@ impl<'a> BlockState<'a> {
         let properties = compound.get_compound("Properties")
             .map(|x| &x.child_tags)
             .unwrap_or(&EMPTY_VEC_BLOCK_PROPERTIES);
-        Some(BlockState { name: name, properties: properties })
+        Some(BlockState { name, properties })
     }
 }
 impl<'a> Display for BlockState<'a> {
