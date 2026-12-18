@@ -68,10 +68,8 @@ impl TimestampTable {
         reader.read_exact(&mut buf)?;
 
         let mut timestamp_table = Vec::with_capacity(TABLE_SIZE);
-        for i in 0..TABLE_SIZE {
-            let pos = i * 4;
-            timestamp_table.push(ChunkTimestamp::from_be_bytes(buf[pos..pos+4].try_into()
-                .expect("Slice has unexpected length. This should never happen")));
+        for raw_timestamp in buf.as_chunks::<ENTRY_SIZE>().0 {
+            timestamp_table.push(ChunkTimestamp::from_be_bytes(*raw_timestamp))
         }
         Ok(TimestampTable { internal: timestamp_table })
     }
