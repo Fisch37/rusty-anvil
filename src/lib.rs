@@ -1,9 +1,19 @@
+pub use crate::chunks::{
+    Chunk,
+    LoadedChunk,
+    ChunkStatus,
+    CompressionFormat,
+    heightmaps::{Heightmap, HeightmapType},
+    sections::BlockState,
+};
+pub use metadata::{TimestampTable, ChunkTimestamp};
+
+
 use std::io::{Read, Seek, SeekFrom};
 
 use crate::{
-    chunks::Chunk,
     error::ChunkLoadError,
-    metadata::{ChunkTimestamp, LocationTable, TimestampTable},
+    metadata::{LocationTable},
 };
 
 pub mod chunks;
