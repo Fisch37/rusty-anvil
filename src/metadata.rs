@@ -1,4 +1,7 @@
-use std::{io::Read, ops::{Deref, Index}};
+use std::{
+    io::Read,
+    ops::{Deref, Index},
+};
 
 use crate::{ENTRY_SIZE, LOCATION_SIZE_FACTOR, TABLE_SIZE};
 
@@ -7,13 +10,13 @@ pub(crate) struct LocationTableEntry {
     // position within the file (starting at 0) in 4096 bytes
     position: u32,
     // size in 4096 bytes
-    size: u8
+    size: u8,
 }
 impl LocationTableEntry {
     fn from_bytes(bytes: &[u8]) -> Self {
         LocationTableEntry {
             position: u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]),
-            size: bytes[3]
+            size: bytes[3],
         }
     }
 
@@ -27,13 +30,13 @@ impl LocationTableEntry {
     pub(crate) fn to_offset_form(&self) -> (u64, usize) {
         (
             self.position as u64 * LOCATION_SIZE_FACTOR as u64,
-            self.size as usize * LOCATION_SIZE_FACTOR
+            self.size as usize * LOCATION_SIZE_FACTOR,
         )
     }
 }
 
 pub(crate) struct LocationTable {
-    internal: Vec<LocationTableEntry>
+    internal: Vec<LocationTableEntry>,
 }
 impl LocationTable {
     pub(crate) fn read<R: Read>(reader: &mut R) -> std::io::Result<Self> {
@@ -45,14 +48,16 @@ impl LocationTable {
         let mut location_table = Vec::with_capacity(TABLE_SIZE);
         for i in 0..TABLE_SIZE {
             let pos = i * 4;
-            location_table.push(LocationTableEntry::from_bytes(&buf[pos..pos+4]))
+            location_table.push(LocationTableEntry::from_bytes(&buf[pos..pos + 4]))
         }
-        Ok(LocationTable { internal: location_table })
+        Ok(LocationTable {
+            internal: location_table,
+        })
     }
 }
 impl Index<usize> for LocationTable {
     type Output = LocationTableEntry;
-    
+
     fn index(&self, index: usize) -> &Self::Output {
         &self.internal[index]
     }
@@ -60,7 +65,7 @@ impl Index<usize> for LocationTable {
 
 pub type ChunkTimestamp = i32;
 pub struct TimestampTable {
-    internal: Vec<ChunkTimestamp>
+    internal: Vec<ChunkTimestamp>,
 }
 impl TimestampTable {
     pub(crate) fn read<R: Read>(reader: &mut R) -> std::io::Result<Self> {
@@ -71,7 +76,9 @@ impl TimestampTable {
         for raw_timestamp in buf.as_chunks::<ENTRY_SIZE>().0 {
             timestamp_table.push(ChunkTimestamp::from_be_bytes(*raw_timestamp))
         }
-        Ok(TimestampTable { internal: timestamp_table })
+        Ok(TimestampTable {
+            internal: timestamp_table,
+        })
     }
 }
 impl Index<usize> for TimestampTable {

@@ -25,7 +25,7 @@ impl Display for ChunkLoadError {
         write!(f, "{:?}", self)
     }
 }
-impl Error for ChunkLoadError { }
+impl Error for ChunkLoadError {}
 
 pub(crate) fn malformed_chunk_str(error: &str) -> impl Fn() -> ChunkLoadError {
     || ChunkLoadError::MalformedChunk(error.to_owned())

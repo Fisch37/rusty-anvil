@@ -1,13 +1,14 @@
-use std::fmt::Debug;
 use crate::chunks::sections::BlockState;
+use std::fmt::Debug;
 
-pub(crate) fn unpack_value<I>(value: i64, offset: u8, bits_per_value: u8) -> I 
-    where I: TryFrom<u64, Error: Debug>
+pub(crate) fn unpack_value<I>(value: i64, offset: u8, bits_per_value: u8) -> I
+where
+    I: TryFrom<u64, Error: Debug>,
 {
     let mask = ((1u64 << bits_per_value) - 1) << offset;
     // "as" performs raw conversions. Notice! Using u64 is very necessary here.
     //  right-shifting on signed types preserves the sign in Rust (c.f. Arithmetic Shift)
-    //  this would cause massive problems. 
+    //  this would cause massive problems.
     //  Converting to u64 beforhand ensures logical shifting is used instead.
     ((value as u64 & mask) >> offset).try_into().unwrap()
 }

@@ -1,9 +1,13 @@
 use std::io::{Read, Seek, SeekFrom};
 
-use crate::{chunks::Chunk, error::ChunkLoadError, metadata::{ChunkTimestamp, LocationTable, TimestampTable}};
+use crate::{
+    chunks::Chunk,
+    error::ChunkLoadError,
+    metadata::{ChunkTimestamp, LocationTable, TimestampTable},
+};
 
-pub mod error;
 pub mod chunks;
+pub mod error;
 pub mod metadata;
 
 const TABLE_SIZE: usize = 1024;
@@ -14,7 +18,7 @@ const CHUNKS_PER_AXIS: u8 = 32;
 pub struct RegionFileReader<R: Read + Seek> {
     reader: R,
     location_table: LocationTable,
-    timestamp_table: TimestampTable
+    timestamp_table: TimestampTable,
 }
 impl<R: Read + Seek> RegionFileReader<R> {
     pub fn create(mut reader: R) -> std::io::Result<Self> {
@@ -22,7 +26,7 @@ impl<R: Read + Seek> RegionFileReader<R> {
         Ok(RegionFileReader {
             location_table: LocationTable::read(&mut reader)?,
             timestamp_table: TimestampTable::read(&mut reader)?,
-            reader // order is weird because of mutable borrows above
+            reader, // order is weird because of mutable borrows above
         })
     }
 
@@ -31,16 +35,18 @@ impl<R: Read + Seek> RegionFileReader<R> {
     }
 
     pub fn get_timestamp(&self, chunk_x: u8, chunk_z: u8) -> Option<ChunkTimestamp> {
-        self.get_timestamps().as_ref()
-            .get(get_chunk_index(chunk_x, chunk_z)).copied()
+        self.get_timestamps()
+            .as_ref()
+            .get(get_chunk_index(chunk_x, chunk_z))
+            .copied()
     }
 
     pub fn get_chunk(&mut self, chunk_x: u8, chunk_z: u8) -> Result<Chunk, ChunkLoadError> {
         let location = &self.location_table[get_chunk_index(chunk_x, chunk_z)];
-        
+
         let (seek, size) = location.to_offset_form();
         if size == 0 {
-            return Err(ChunkLoadError::ChunkDoesNotExist)
+            return Err(ChunkLoadError::ChunkDoesNotExist);
         }
         self.reader.seek(SeekFrom::Start(seek))?;
         let mut buf = vec![0u8; size];
@@ -49,8 +55,14 @@ impl<R: Read + Seek> RegionFileReader<R> {
         Chunk::read(&buf)
     }
 
-    pub fn get_chunks(&mut self) -> impl Iterator<Item = ([u8; 2], Option<Result<Chunk, ChunkLoadError>>)> {
-        ChunkIterator { x: 0, z: 0, reader: self }
+    pub fn get_chunks(
+        &mut self,
+    ) -> impl Iterator<Item = ([u8; 2], Option<Result<Chunk, ChunkLoadError>>)> {
+        ChunkIterator {
+            x: 0,
+            z: 0,
+            reader: self,
+        }
     }
 }
 
@@ -59,8 +71,9 @@ fn get_chunk_index(chunk_x: u8, chunk_z: u8) -> usize {
 }
 
 pub struct ChunkIterator<'a, R: Read + Seek> {
-    x: u8, z: u8,
-    reader: &'a mut RegionFileReader<R>
+    x: u8,
+    z: u8,
+    reader: &'a mut RegionFileReader<R>,
 }
 impl<'a, R: Read + Seek> Iterator for ChunkIterator<'a, R> {
     type Item = ([u8; 2], Option<Result<Chunk, ChunkLoadError>>);
@@ -75,7 +88,7 @@ impl<'a, R: Read + Seek> Iterator for ChunkIterator<'a, R> {
                     None
                 } else {
                     Some(self.reader.get_chunk(self.x, self.z))
-                }
+                },
             ))
         };
         self.x += 1;

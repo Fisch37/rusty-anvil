@@ -4,8 +4,8 @@ use crab_nbt::{NbtCompound, NbtTag};
 
 use crate::chunks::iterators::BlockIter;
 use crate::chunks::utils::{calculate_bits_per_block, get_index_offset_form, unpack_value};
-use crate::error::{malformed_chunk_str, ChunkLoadError};
 use crate::error::ChunkLoadError::*;
+use crate::error::{ChunkLoadError, malformed_chunk_str};
 
 static EMPTY_VEC_I64: Vec<i64> = Vec::new();
 static EMPTY_VEC_BLOCK_PROPERTIES: Vec<(String, NbtTag)> = Vec::new();
@@ -13,14 +13,15 @@ static EMPTY_VEC_BLOCK_PROPERTIES: Vec<(String, NbtTag)> = Vec::new();
 #[derive(Debug)]
 pub struct ChunkSection<'a> {
     pub y: i8,
-    pub blocks: SectionBlocks<'a>
+    pub blocks: SectionBlocks<'a>,
 }
 impl<'a> ChunkSection<'a> {
     pub(crate) fn new(compound: &'a NbtCompound) -> Result<Self, ChunkLoadError> {
         Ok(Self {
-            y: compound.get_byte("Y").ok_or_else(malformed_chunk_str("Section missing Y value"))?,
-            blocks: SectionBlocks::new(compound.get_compound("block_states")
-                .ok_or(EmptySection)?)?
+            y: compound
+                .get_byte("Y")
+                .ok_or_else(malformed_chunk_str("Section missing Y value"))?,
+            blocks: SectionBlocks::new(compound.get_compound("block_states").ok_or(EmptySection)?)?,
         })
     }
 }
@@ -28,7 +29,7 @@ impl<'a> ChunkSection<'a> {
 #[derive(Debug)]
 pub struct SectionBlocks<'a> {
     pub(super) palette: Vec<BlockState<'a>>,
-    pub(super) data: &'a Vec<i64>
+    pub(super) data: &'a Vec<i64>,
 }
 impl<'a> SectionBlocks<'a> {
     fn new(compound: &'a NbtCompound) -> Result<Self, ChunkLoadError> {
@@ -37,18 +38,19 @@ impl<'a> SectionBlocks<'a> {
             Some(palette_raw) => {
                 let mut palette = Vec::with_capacity(palette_raw.len());
                 for raw in palette_raw {
-                    let compound = raw.extract_compound()
+                    let compound = raw
+                        .extract_compound()
                         .ok_or_else(malformed_chunk_str("Palette entry is not a compound"))?;
-                    palette.push(BlockState::new(compound)
-                        .ok_or_else(malformed_chunk_str("Palette entry is not a valid block state"))?)
+                    palette.push(BlockState::new(compound).ok_or_else(malformed_chunk_str(
+                        "Palette entry is not a valid block state",
+                    ))?)
                 }
                 palette
             }
         };
         Ok(Self {
             palette,
-            data: compound.get_long_array("data")
-                .unwrap_or(&EMPTY_VEC_I64)
+            data: compound.get_long_array("data").unwrap_or(&EMPTY_VEC_I64),
         })
     }
 
@@ -60,7 +62,7 @@ impl<'a> SectionBlocks<'a> {
         if x >= 16 || y >= 16 || z >= 16 {
             panic!("components of ({x},{y},{z}) are not in [0;16)")
         }
-        let i: u16 = x as u16 + 16*(z as u16) + 16*16*(y as u16);
+        let i: u16 = x as u16 + 16 * (z as u16) + 16 * 16 * (y as u16);
         let bpb = calculate_bits_per_block(&self.palette);
         let (index, offset) = get_index_offset_form(i, bpb, i64::BITS as u8);
         &self.palette[unpack_value::<usize>(self.data[index], offset, bpb)]
@@ -80,12 +82,13 @@ pub struct BlockState<'a> {
     /// The namespaced id of the Block
     pub name: &'a String,
     /// A list of block state properties. Empty, if no properties exist
-    pub properties: &'a Vec<(String, NbtTag)>
+    pub properties: &'a Vec<(String, NbtTag)>,
 }
 impl<'a> BlockState<'a> {
     fn new(compound: &'a NbtCompound) -> Option<Self> {
         let name = compound.get_string("Name")?;
-        let properties = compound.get_compound("Properties")
+        let properties = compound
+            .get_compound("Properties")
             .map(|x| &x.child_tags)
             .unwrap_or(&EMPTY_VEC_BLOCK_PROPERTIES);
         Some(BlockState { name, properties })

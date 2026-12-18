@@ -6,13 +6,13 @@ use enum_utils::TryFromRepr;
 use flate2::bufread::{GzDecoder, ZlibDecoder};
 
 use crate::chunks::heightmaps::{Heightmap, HeightmapType};
-use crate::error::{malformed_chunk_str, ChunkLoadError};
-use crate::error::ChunkLoadError::*;
 use crate::chunks::sections::{BlockState, ChunkSection};
+use crate::error::ChunkLoadError::*;
+use crate::error::{ChunkLoadError, malformed_chunk_str};
 
-pub mod sections;
-pub mod iterators;
 pub mod heightmaps;
+pub mod iterators;
+pub mod sections;
 mod utils;
 
 const CHUNK_HEIGHT: i16 = 16;
@@ -30,15 +30,18 @@ pub enum CompressionFormat {
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChunkStatus {
     Empty,
-    StructureStarts, StructureReferences,
+    StructureStarts,
+    StructureReferences,
     Biomes,
     Noise,
     Surface,
-    Carvers, LiquidCarvers,
+    Carvers,
+    LiquidCarvers,
     Features,
-    Light, InitializeLight,
+    Light,
+    InitializeLight,
     Spawn,
-    Full
+    Full,
 }
 impl TryFrom<&str> for ChunkStatus {
     type Error = ChunkLoadError;
@@ -58,7 +61,7 @@ impl TryFrom<&str> for ChunkStatus {
             "initialize_light" => ChunkStatus::InitializeLight,
             "spawn" => ChunkStatus::Spawn,
             "full" => ChunkStatus::Full,
-            s => return Err(MalformedChunk(format!("Chunk has unexpected status {s})")))
+            s => return Err(MalformedChunk(format!("Chunk has unexpected status {s})"))),
         })
     }
 }
@@ -69,23 +72,27 @@ const STATUS_KEY: &str = "Status";
 #[derive(Debug)]
 pub struct Chunk {
     pub status: ChunkStatus,
-    pub data: Nbt
+    pub data: Nbt,
 }
 impl Chunk {
     pub(crate) fn read(buf: &[u8]) -> Result<Self, ChunkLoadError> {
-        let size = buf.get(0..4)
-            .ok_or_else(malformed_chunk_str("Header is too short, should be 4 bytes"))?
+        let size = buf
+            .get(0..4)
+            .ok_or_else(malformed_chunk_str(
+                "Header is too short, should be 4 bytes",
+            ))?
             .try_into()
             .map(|b| u32::from_be_bytes(b) - 1)
             .unwrap(); // converting this &[u8] into a [u8;4] will never fail
-        let compression_format = buf.get(4)
+        let compression_format = buf
+            .get(4)
             .ok_or_else(malformed_chunk_str("Chunk is too short for header (len<5)"))
             .map(|x| CompressionFormat::try_from(*x))?
             .map_err(|_| ChunkLoadError::UnknownCompressionFormat(buf[4]))?;
 
         let mut decompressed: Box<dyn Buf>;
         {
-            let compressed = &buf[5..((size+5) as usize)];
+            let compressed = &buf[5..((size + 5) as usize)];
             decompressed = match compression_format {
                 // FIXME: Gzip & Zlib decoders constantly reallocate vec
                 //  (It appears the implementation is slightly stupid)
@@ -93,31 +100,34 @@ impl Chunk {
                     let mut vec = Vec::new();
                     GzDecoder::new(compressed).read_to_end(&mut vec)?;
                     Box::new(Bytes::from(vec))
-                },
+                }
                 CompressionFormat::Zlib => {
                     let mut vec = Vec::new();
                     ZlibDecoder::new(compressed).read_to_end(&mut vec)?;
                     Box::new(Bytes::from(vec))
-                },
+                }
                 CompressionFormat::Lz4 => {
                     let mut vec = Vec::new();
                     lz4::Decoder::new(compressed)?.read_to_end(&mut vec)?;
                     Box::new(Bytes::from(vec))
-                },
-                CompressionFormat::Uncompressed => Box::new(compressed)
+                }
+                CompressionFormat::Uncompressed => Box::new(compressed),
             };
         }
         let nbt = Nbt::read(&mut decompressed)?;
         // This is not a nice way to do it and fails various safetys.
         //  However: I don't care (right now)
         // FIXME: Don't.
-        let _ = nbt.get_compound(HEIGHTMAPS_KEY)
+        let _ = nbt
+            .get_compound(HEIGHTMAPS_KEY)
             .ok_or_else(malformed_chunk_str("Chunk has no heightmaps"))?;
         Ok(Chunk {
-            status: nbt.get_string(STATUS_KEY)
+            status: nbt
+                .get_string(STATUS_KEY)
                 .ok_or_else(malformed_chunk_str("Chunk has no status"))?
-                .as_str().try_into()?,
-            data: nbt
+                .as_str()
+                .try_into()?,
+            data: nbt,
         })
     }
 
@@ -132,7 +142,7 @@ impl Chunk {
 
     pub fn get_subchunks(&self) -> Result<SectionIterator<'_>, ChunkLoadError> {
         self.get_sections().map(|sections| SectionIterator {
-            section_tags: sections.iter()
+            section_tags: sections.iter(),
         })
     }
 
@@ -141,12 +151,15 @@ impl Chunk {
     }
 
     fn get_sections(&self) -> Result<&Vec<NbtTag>, ChunkLoadError> {
-        self.data.get_list("sections")
+        self.data
+            .get_list("sections")
             .ok_or_else(malformed_chunk_str("Chunk has no sections list object"))
     }
 
     pub fn get_heightmap(&self, heightmap: HeightmapType) -> Option<Heightmap<'_>> {
-        self.data.get_compound(HEIGHTMAPS_KEY).unwrap()
+        self.data
+            .get_compound(HEIGHTMAPS_KEY)
+            .unwrap()
             .get_long_array(heightmap.get_identifier())
             .map(Heightmap::new)
     }
@@ -159,7 +172,7 @@ fn parse_chunk<'a>(tag: &'a NbtTag) -> Result<ChunkSection<'a>, ChunkLoadError> 
 }
 
 pub struct SectionIterator<'a> {
-    section_tags: std::slice::Iter<'a, NbtTag>
+    section_tags: std::slice::Iter<'a, NbtTag>,
 }
 impl<'a> Iterator for SectionIterator<'a> {
     type Item = Result<ChunkSection<'a>, ChunkLoadError>;
@@ -180,13 +193,12 @@ impl<'a> ExactSizeIterator for SectionIterator<'a> {
 
 pub struct LoadedChunk<'a> {
     // sections are contiguous and uniformly sized
-    sections: Vec<ChunkSection<'a>>
+    sections: Vec<ChunkSection<'a>>,
 }
 impl<'a> LoadedChunk<'a> {
     pub fn get_block(&'a self, x: u8, y: i16, z: u8) -> Option<&'a BlockState<'a>> {
         let lowest_y = self.sections[0].y as i16 * CHUNK_HEIGHT;
-        let target_section: usize = ((y - lowest_y) / CHUNK_HEIGHT)
-            .try_into().ok()?;
+        let target_section: usize = ((y - lowest_y) / CHUNK_HEIGHT).try_into().ok()?;
         let target_section = self.sections.get(target_section)?;
         let chunk_relative_y: u8 = (y - (target_section.y as i16 * CHUNK_HEIGHT))
             .try_into().expect("mathematical error in rusty-anvil: Failed to convert y coordinate into chunk-relative y");
