@@ -58,14 +58,20 @@ impl<'a> SectionBlocks<'a> {
         &self.palette
     }
 
+    /// Get a block in this subchunk
     pub fn get_block(&'a self, x: u8, y: u8, z: u8) -> &'a BlockState<'a> {
-        if x >= 16 || y >= 16 || z >= 16 {
-            panic!("components of ({x},{y},{z}) are not in [0;16)")
+        assert!(x < 16, "x too large");
+        assert!(y < 16, "y too large");
+        assert!(z < 16, "z too large");
+        if self.palette.len() == 1 {
+            return &self.palette[0]
         }
+
         let i: u16 = x as u16 + 16 * (z as u16) + 16 * 16 * (y as u16);
         let bpb = calculate_bits_per_block(&self.palette);
         let (index, offset) = get_index_offset_form(i, bpb, i64::BITS as u8);
-        &self.palette[unpack_value::<usize>(self.data[index], offset, bpb)]
+        let palette_index = unpack_value(self.data[index], offset, bpb) as usize;
+        &self.palette[palette_index]
     }
 }
 impl<'a> IntoIterator for &'a SectionBlocks<'a> {

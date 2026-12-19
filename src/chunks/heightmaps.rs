@@ -33,7 +33,7 @@ impl<'a> Heightmap<'a> {
     pub fn get_at(&self, x: u8, z: u8) -> u16 {
         let i = x as u16 + (z as u16) * 16;
         let (index, offset) = get_index_offset_form(i, BITS_PER_VALUE, i64::BITS as u8);
-        unpack_value::<u16>(self.data[index], offset, BITS_PER_VALUE)
+        unpack_value(self.data[index], offset, BITS_PER_VALUE).try_into().unwrap()
     }
 }
 impl<'a> IntoIterator for &'a Heightmap<'a> {
@@ -73,9 +73,10 @@ impl<'a> Iterator for HeightmapIterator<'a> {
         let result = self
             .data
             .get(self.index)
-            .map(|x| unpack_value::<u16>(*x, self.offset, BITS_PER_VALUE));
-        self.offset += BITS_PER_VALUE;
-        if self.offset >= (i64::BITS as u8 - BITS_PER_VALUE) {
+            .map(|x| unpack_value(*x, self.offset, BITS_PER_VALUE))
+            .map(|x| x.try_into().unwrap());
+        self.offset += 1;
+        if self.offset >= (i64::BITS as u8 / BITS_PER_VALUE) {
             self.offset = 0;
             self.index += 1;
         }

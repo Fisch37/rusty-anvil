@@ -49,9 +49,10 @@ impl<'a> Iterator for BlockIter<'a> {
                 .section
                 .data
                 .get(self.array_index)
-                .map(|value| unpack_value(*value, self.offset, self.bits_per_block));
-            self.offset += self.bits_per_block;
-            if u32::from(self.offset) >= i64::BITS {
+                .map(|value| unpack_value(*value, self.offset, self.bits_per_block) as usize);
+            // TODO: Check this doesn't break
+            self.offset += 1;
+            if self.offset >= i64::BITS as u8 / self.bits_per_block {
                 self.offset = 0;
                 self.array_index += 1;
             }

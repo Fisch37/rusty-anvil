@@ -1,13 +1,16 @@
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek};
 
 use rusty_anvil::RegionFileReader;
 
+fn load_region(bytes: &[u8]) -> RegionFileReader<impl Read + Seek> {
+    RegionFileReader::create(Cursor::new(
+        bytes,
+    )).unwrap()
+}
+
 #[test]
 fn can_load() {
-    let mut reader = RegionFileReader::create(Cursor::new(
-        &include_bytes!("data/superflat-colored.mca")[..],
-    ))
-    .unwrap();
+    let mut reader = load_region(include_bytes!("data/superflat-colored.mca"));
     let chunk = reader.get_chunk(0, 31).unwrap();
 
     let subchunk = chunk.get_subchunk(1).unwrap();
@@ -17,5 +20,22 @@ fn can_load() {
             block, b2,
             "{x},{y},{z} failed to match with iterator. {block}!={b2}"
         )
+    }
+}
+
+#[test]
+fn test_every_block() {
+    let mut reader = load_region(include_bytes!("data/complex-terrain.mca"));
+    let chunk = reader.get_chunk(11, 12).unwrap();
+
+    for subchunk in chunk.get_subchunks().unwrap() {
+        let subchunk = subchunk.unwrap();
+        for x in 0..16u8 {
+            for y in 0..16u8 {
+                for z in 0..16u8 {
+                    subchunk.blocks.get_block(x, y, z);
+                }
+            }
+        }
     }
 }
