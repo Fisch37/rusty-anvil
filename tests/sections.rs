@@ -39,3 +39,9 @@ fn test_every_block() {
         }
     }
 }
+
+#[test]
+fn eof_before_size() {
+    let mut reader = load_region(include_bytes!("data/surprise-eof.mca"));
+    let _chunk = reader.get_chunk(19, 31).unwrap();
+}

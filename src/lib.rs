@@ -60,7 +60,7 @@ impl<R: Read + Seek> RegionFileReader<R> {
         }
         self.reader.seek(SeekFrom::Start(seek))?;
         let mut buf = vec![0u8; size];
-        self.reader.read_exact(&mut buf)?;
+        self.reader.read(&mut buf)?;
 
         Chunk::read(&buf)
     }
