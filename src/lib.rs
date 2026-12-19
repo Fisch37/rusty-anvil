@@ -67,7 +67,7 @@ impl<R: Read + Seek> RegionFileReader<R> {
 
     pub fn get_chunks(
         &mut self,
-    ) -> impl Iterator<Item = ([u8; 2], Option<Result<Chunk, ChunkLoadError>>)> {
+    ) -> impl Iterator<Item = ([u8; 2], Result<Chunk, ChunkLoadError>)> {
         ChunkIterator {
             x: 0,
             z: 0,
@@ -86,7 +86,7 @@ pub struct ChunkIterator<'a, R: Read + Seek> {
     reader: &'a mut RegionFileReader<R>,
 }
 impl<'a, R: Read + Seek> Iterator for ChunkIterator<'a, R> {
-    type Item = ([u8; 2], Option<Result<Chunk, ChunkLoadError>>);
+    type Item = ([u8; 2], Result<Chunk, ChunkLoadError>);
 
     fn next(&mut self) -> Option<Self::Item> {
         let result = if self.z >= CHUNKS_PER_AXIS {
@@ -95,9 +95,9 @@ impl<'a, R: Read + Seek> Iterator for ChunkIterator<'a, R> {
             Some((
                 [self.x, self.z],
                 if self.reader.get_timestamp(self.x, self.z).unwrap() == 0 {
-                    None
+                    Err(ChunkLoadError::ChunkDoesNotExist)
                 } else {
-                    Some(self.reader.get_chunk(self.x, self.z))
+                    self.reader.get_chunk(self.x, self.z)
                 },
             ))
         };

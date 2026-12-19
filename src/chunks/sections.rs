@@ -4,7 +4,6 @@ use crab_nbt::{NbtCompound, NbtTag};
 
 use crate::chunks::iterators::BlockIter;
 use crate::chunks::utils::{calculate_bits_per_block, get_index_offset_form, unpack_value};
-use crate::error::ChunkLoadError::*;
 use crate::error::{ChunkLoadError, malformed_chunk_str};
 
 static EMPTY_VEC_I64: Vec<i64> = Vec::new();
@@ -21,7 +20,7 @@ impl<'a> ChunkSection<'a> {
             y: compound
                 .get_byte("Y")
                 .ok_or_else(malformed_chunk_str("Section missing Y value"))?,
-            blocks: SectionBlocks::new(compound.get_compound("block_states").ok_or(EmptySection)?)?,
+            blocks: SectionBlocks::new(compound.get_compound("block_states").ok_or(ChunkLoadError::EmptySection)?)?,
         })
     }
 }

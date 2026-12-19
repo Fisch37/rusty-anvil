@@ -133,16 +133,27 @@ impl Chunk {
 
     pub fn load(&'_ self) -> Result<LoadedChunk<'_>, ChunkLoadError> {
         let it = self.get_subchunks()?;
-        let mut sections = Vec::with_capacity(it.len());
+        let mut sections = Vec::with_capacity(it.size_hint().1.unwrap_or(it.size_hint().0));
         for s in it {
             sections.push(s?);
         }
         Ok(LoadedChunk { sections })
     }
 
-    pub fn get_subchunks(&self) -> Result<SectionIterator<'_>, ChunkLoadError> {
+    pub fn get_subchunks(&self) -> Result<SectionIterator<impl Iterator<Item = &NbtTag>>, ChunkLoadError> {
+        let lowest_y = self.data.get_int("yPos").map(|x| x as i8);
         self.get_sections().map(|sections| SectionIterator {
-            section_tags: sections.iter(),
+            // FIXME: LoadedChunks drop some impossible subchunks silently
+            //  This is a patch to fix some chunks with a y=-5 section failing to parse.
+            //  If this library develops into a full MC-anvil manipulator, this is probably bad.
+            section_tags: sections.iter()
+                .skip_while(move |&x|
+                    x.extract_compound().is_some_and(|c|
+                        c.get_byte("Y").is_some_and(|test_y| 
+                            lowest_y.as_ref().is_some_and(|&y| test_y < y)
+                        )
+                    )
+                )
         })
     }
 
@@ -171,10 +182,12 @@ fn parse_chunk<'a>(tag: &'a NbtTag) -> Result<ChunkSection<'a>, ChunkLoadError> 
         .and_then(ChunkSection::new)
 }
 
-pub struct SectionIterator<'a> {
-    section_tags: std::slice::Iter<'a, NbtTag>,
+pub struct SectionIterator<I> {
+    section_tags: I,
 }
-impl<'a> Iterator for SectionIterator<'a> {
+impl<'a, I> Iterator for SectionIterator<I>
+    where I: Iterator<Item = &'a NbtTag>
+{
     type Item = Result<ChunkSection<'a>, ChunkLoadError>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -182,10 +195,12 @@ impl<'a> Iterator for SectionIterator<'a> {
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        (self.len(), Some(self.len()))
+        self.section_tags.size_hint()
     }
 }
-impl<'a> ExactSizeIterator for SectionIterator<'a> {
+impl<'a, I> ExactSizeIterator for SectionIterator<I>
+    where I: Iterator<Item = &'a NbtTag> + ExactSizeIterator
+{
     fn len(&self) -> usize {
         self.section_tags.len()
     }
