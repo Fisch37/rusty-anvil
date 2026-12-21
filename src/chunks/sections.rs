@@ -9,6 +9,8 @@ use crate::error::{ChunkLoadError, malformed_chunk_str};
 static EMPTY_VEC_I64: Vec<i64> = Vec::new();
 static EMPTY_VEC_BLOCK_PROPERTIES: Vec<(String, NbtTag)> = Vec::new();
 
+/// A loaded version of a subchunk,
+/// providing access to its block structure.
 #[derive(Debug)]
 pub struct ChunkSection<'a> {
     pub y: i8,
@@ -25,6 +27,7 @@ impl<'a> ChunkSection<'a> {
     }
 }
 
+/// An accessor for block data contained in a subchunk.
 #[derive(Debug)]
 pub struct SectionBlocks<'a> {
     pub(super) palette: Vec<BlockState<'a>>,
@@ -82,6 +85,7 @@ impl<'a> IntoIterator for &'a SectionBlocks<'a> {
     }
 }
 
+/// The state of a block, in borrowed form.
 #[derive(Debug, PartialEq)]
 pub struct BlockState<'a> {
     /// The namespaced id of the Block
@@ -99,6 +103,8 @@ impl<'a> BlockState<'a> {
         Some(BlockState { name, properties })
     }
 }
+/// Serializes the block state into its Minecraft text form.
+/// Roughly results in `<id>[(<property>=<state>),*]`.
 impl<'a> Display for BlockState<'a> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.name)?;

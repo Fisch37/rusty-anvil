@@ -3,6 +3,8 @@ use crate::chunks::{
     utils::{calculate_bits_per_block, unpack_value},
 };
 
+/// Iterator over all blocks in a section
+/// in x-first, z-second, y-third order, starting from [0, 0, 0].
 pub struct BlockIter<'a> {
     section: &'a SectionBlocks<'a>,
     values_returned: u16,
@@ -11,6 +13,7 @@ pub struct BlockIter<'a> {
     offset: u8,
 }
 impl<'a> BlockIter<'a> {
+    /// Creates a new iterator starting from [0, 0, 0].
     pub(super) fn new(section: &'a SectionBlocks<'a>) -> Self {
         BlockIter {
             section,
@@ -21,7 +24,9 @@ impl<'a> BlockIter<'a> {
         }
     }
 
+    /// Returns an iterator wrapping this one, which also yields the coordinate of block.
     pub fn with_coordinates(self) -> impl Iterator<Item = ([u8; 3], &'a BlockState<'a>)> {
+        // FIXME: This breaks if the iterator is wrapped while it has partially started generating.
         self.enumerate().map(|(i, block)| {
             let x = (i % 16) as u8;
 

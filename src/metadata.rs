@@ -13,6 +13,7 @@ pub(crate) struct LocationTableEntry {
     size: u8,
 }
 impl LocationTableEntry {
+    /// Read the entry from bytes
     fn from_bytes(bytes: &[u8]) -> Self {
         LocationTableEntry {
             position: u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]),
@@ -20,6 +21,8 @@ impl LocationTableEntry {
         }
     }
 
+    /// Whether the table entry marks that the chunk does not exist.
+    // TODO: Use this at that spot where we test for .size == 0.
     pub fn is_empty(&self) -> bool {
         self.position == 0 && self.size == 0
     }
@@ -39,12 +42,14 @@ pub(crate) struct LocationTable {
     internal: Vec<LocationTableEntry>,
 }
 impl LocationTable {
+    /// Read the location table 
     pub(crate) fn read<R: Read>(reader: &mut R) -> std::io::Result<Self> {
         let mut buf = [0u8; TABLE_SIZE * ENTRY_SIZE];
         reader.read_exact(&mut buf)?;
 
         // Not all that happy with using a Vec here (array could work to, because constant-tiem size)
         // but I can't really work safely with uninitialised arrays in Rust :(
+        // TODO: Consider using one of the std::array functions to create this as a Box<[LocationTableEntry; TABLE_SIZE]> instead.
         let mut location_table = Vec::with_capacity(TABLE_SIZE);
         for i in 0..TABLE_SIZE {
             let pos = i * 4;
@@ -64,14 +69,17 @@ impl Index<usize> for LocationTable {
 }
 
 pub type ChunkTimestamp = i32;
+
+/// Table of [TODO: latest modification or creation?] times for each chunk.
 pub struct TimestampTable {
     internal: Vec<ChunkTimestamp>,
 }
 impl TimestampTable {
+    /// Read this table from a file, returning an [`std::io::Error`] on failure.
     pub(crate) fn read<R: Read>(reader: &mut R) -> std::io::Result<Self> {
         let mut buf = [0u8; TABLE_SIZE * ENTRY_SIZE];
         reader.read_exact(&mut buf)?;
-
+        // TODO: Consider using one of the std::array functions to create this as a Box<[LocationTableEntry; TABLE_SIZE]> instead.
         let mut timestamp_table = Vec::with_capacity(TABLE_SIZE);
         for raw_timestamp in buf.as_chunks::<ENTRY_SIZE>().0 {
             timestamp_table.push(ChunkTimestamp::from_be_bytes(*raw_timestamp))

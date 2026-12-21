@@ -17,8 +17,10 @@ mod utils;
 
 const CHUNK_HEIGHT: i16 = 16;
 
+/// A supported compression format.
 #[derive(Debug, TryFromRepr)]
 #[repr(u8)]
+#[non_exhaustive]
 pub enum CompressionFormat {
     Gzip = 1,
     Zlib = 2,
@@ -27,6 +29,9 @@ pub enum CompressionFormat {
     // There could be Custom = 127 here, but we couldn't support it anyway
 }
 
+/// The generation progress of this chunk.
+/// 
+/// TODO: Check what guarantees different stages of ChunkStatus make regarding its Nbt structure.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChunkStatus {
     Empty,
@@ -43,9 +48,29 @@ pub enum ChunkStatus {
     Spawn,
     Full,
 }
+impl ChunkStatus {
+    pub const VARIANTS: &[ChunkStatus] = &[
+        Self::Empty,
+        Self::StructureStarts,
+        Self::StructureReferences,
+        Self::Biomes,
+        Self::Noise,
+        Self::Surface,
+        Self::Carvers,
+        Self::LiquidCarvers,
+        Self::Features,
+        Self::Light,
+        Self::InitializeLight,
+        Self::Spawn,
+        Self::Full
+    ];
+}
 impl TryFrom<&str> for ChunkStatus {
     type Error = ChunkLoadError;
 
+    /// Parse a namespaced id into the given chunk status.
+    /// 
+    /// Tolerates a namespace-less id equivalent.
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         Ok(match value.strip_prefix("minecraft:").unwrap_or(value) {
             "empty" => ChunkStatus::Empty,
@@ -69,12 +94,17 @@ impl TryFrom<&str> for ChunkStatus {
 const HEIGHTMAPS_KEY: &str = "Heightmaps";
 const STATUS_KEY: &str = "Status";
 
+/// Stores an uncompressed version of the raw chunk data
+/// and provides access to various chunk properties.
 #[derive(Debug)]
 pub struct Chunk {
     pub status: ChunkStatus,
     pub data: Nbt,
 }
 impl Chunk {
+    /// Reads chunk data from its compressed region file format.
+    /// 
+    /// Also asserts that the read chunk has a heightmap.
     pub(crate) fn read(buf: &[u8]) -> Result<Self, ChunkLoadError> {
         let size = buf
             .get(0..4)
@@ -93,6 +123,7 @@ impl Chunk {
         let mut decompressed: Box<dyn Buf>;
         {
             let compressed = &buf[5..((size + 5) as usize)];
+            // FIXME: I am reasonably sure this should be a compilation error since CompressionFormat is non-exhaustive.
             decompressed = match compression_format {
                 // FIXME: Gzip & Zlib decoders constantly reallocate vec
                 //  (It appears the implementation is slightly stupid)
@@ -131,6 +162,9 @@ impl Chunk {
         })
     }
 
+    /// Eagerly load all [`ChunkSection`]s.
+    /// 
+    // That's it. Were you expecting anything more?
     pub fn load(&'_ self) -> Result<LoadedChunk<'_>, ChunkLoadError> {
         let it = self.get_subchunks()?;
         let mut sections = Vec::with_capacity(it.size_hint().1.unwrap_or(it.size_hint().0));
@@ -140,6 +174,10 @@ impl Chunk {
         Ok(LoadedChunk { sections })
     }
 
+    /// Get an iterator over all [`ChunkSection`]s in order of their appearance,
+    /// skipping any that have a y-value of less than the chunk's `yPos`.
+    // Such subchunks happen sometimes for whatever reason and in my experience are usually empty.
+    // However it might be prudent to investigate the possibility of a different behaviour in the future.
     pub fn get_subchunks(&self) -> Result<SectionIterator<impl Iterator<Item = &NbtTag>>, ChunkLoadError> {
         let lowest_y = self.data.get_int("yPos").map(|x| x as i8);
         self.get_sections().map(|sections| SectionIterator {
@@ -157,16 +195,22 @@ impl Chunk {
         })
     }
 
+    /// Get a subchunk located at the current index. 
+    /// 
+    /// Since there is no guarantee for the order or starting subchunk,
+    /// it is often better to use [`Self::load`] instead.
     pub fn get_subchunk(&self, index: usize) -> Result<ChunkSection<'_>, ChunkLoadError> {
-        parse_chunk(self.get_sections()?.get(index).ok_or(MissingSection)?)
+        parse_chunk_section(self.get_sections()?.get(index).ok_or(MissingSection)?)
     }
 
+    /// Gets a list of all raw section data.
     fn get_sections(&self) -> Result<&Vec<NbtTag>, ChunkLoadError> {
         self.data
             .get_list("sections")
             .ok_or_else(malformed_chunk_str("Chunk has no sections list object"))
     }
 
+    /// Get a view of a heightmap of this chunk, if it exists.
     pub fn get_heightmap(&self, heightmap: HeightmapType) -> Option<Heightmap<'_>> {
         self.data
             .get_compound(HEIGHTMAPS_KEY)
@@ -176,12 +220,13 @@ impl Chunk {
     }
 }
 
-fn parse_chunk<'a>(tag: &'a NbtTag) -> Result<ChunkSection<'a>, ChunkLoadError> {
+fn parse_chunk_section<'a>(tag: &'a NbtTag) -> Result<ChunkSection<'a>, ChunkLoadError> {
     tag.extract_compound()
         .ok_or_else(malformed_chunk_str("Chunk section is not a compound"))
         .and_then(ChunkSection::new)
 }
 
+/// Iterates through the given raw section data and parses it
 pub struct SectionIterator<I> {
     section_tags: I,
 }
@@ -191,7 +236,7 @@ impl<'a, I> Iterator for SectionIterator<I>
     type Item = Result<ChunkSection<'a>, ChunkLoadError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.section_tags.next().map(parse_chunk)
+        self.section_tags.next().map(parse_chunk_section)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -206,12 +251,18 @@ impl<'a, I> ExactSizeIterator for SectionIterator<I>
     }
 }
 
+/// A parsed version of a chunk's subchunk data.
+/// 
+/// Allows accessing the contained block data,
+/// but not modifying it.
+// Yet.
 pub struct LoadedChunk<'a> {
-    // sections are contiguous and uniformly sized
     sections: Vec<ChunkSection<'a>>,
 }
 impl<'a> LoadedChunk<'a> {
     pub fn get_block(&'a self, x: u8, y: i16, z: u8) -> Option<&'a BlockState<'a>> {
+        // FIXME: This code assumes that the contained chunk sections are ordered.
+        //  This is not guaranteed to be the case.
         let lowest_y = self.sections[0].y as i16 * CHUNK_HEIGHT;
         let target_section: usize = ((y - lowest_y) / CHUNK_HEIGHT).try_into().ok()?;
         let target_section = self.sections.get(target_section)?;
