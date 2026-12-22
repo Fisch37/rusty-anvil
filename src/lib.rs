@@ -66,14 +66,13 @@ impl<R: Read + Seek> RegionFileReader<R> {
     /// 
     /// If you need access to the block and subchunk data, use [`LoadedChunk`].
     pub fn get_chunk(&mut self, chunk_x: u8, chunk_z: u8) -> Result<Chunk, ChunkLoadError> {
-        check_chunk_coordinate_bounds(chunk_x, chunk_z)
+        let location = self.location_table.get_entry(chunk_x, chunk_z)
             .ok_or(ChunkLoadError::CoordinatesOutOfBounds)?;
-        let location = &self.location_table[get_chunk_index(chunk_x, chunk_z)];
 
-        let (seek, size) = location.to_offset_form();
-        if size == 0 {
+        if location.is_empty() {
             return Err(ChunkLoadError::ChunkDoesNotExist);
         }
+        let (seek, size) = location.to_offset_form();
         self.reader.seek(SeekFrom::Start(seek))?;
         let mut buf = vec![0u8; size];
         self.reader.read(&mut buf)?;
@@ -100,13 +99,14 @@ impl<R: Read + Seek> AsRef<TimestampTable> for RegionFileReader<R> {
     }
 }
 
-fn get_chunk_index(chunk_x: u8, chunk_z: u8) -> usize {
-    chunk_z as usize * 32 + chunk_x as usize
-}
-
-/// Returns `true` if the given chunk coordinate is within region bounds.
-fn check_chunk_coordinate_bounds(chunk_x: u8, chunk_z: u8) -> bool {
-    chunk_x < CHUNKS_PER_AXIS && chunk_z < CHUNKS_PER_AXIS
+/// Gets the index of a chunk by its chunk coordinates
+/// if they are in bounds.
+fn try_get_chunk_index(chunk_x: u8, chunk_z: u8) -> Option<usize> {
+    if chunk_x < CHUNKS_PER_AXIS && chunk_z < CHUNKS_PER_AXIS {
+        Some(chunk_z as usize * 32 + chunk_x as usize)
+    } else {
+        None
+    }
 }
 
 /// Iterator over all chunks in a region file in x-first, z-second order.
@@ -119,16 +119,9 @@ impl<'a, R: Read + Seek> Iterator for ChunkIterator<'a, R> {
     type Item = ([u8; 2], Result<Chunk, ChunkLoadError>);
 
     fn next(&mut self) -> Option<Self::Item> {
-        // Neat trick: get_timestamp returns None whenever the coordinates are out of bounds
-        // We can use this behaviour to magically return None when the iterator is finished.
-        self.reader.as_ref().get_timestamp(self.x, self.z)
-            .map(|timestamp| {
-                if timestamp == 0 {
-                    Err(ChunkLoadError::ChunkDoesNotExist)
-                } else {
-                    self.reader.get_chunk(self.x, self.z)
-                }
-            }).map(|res| ([self.x, self.z], res))
+        try_get_chunk_index(self.x, self.z)
+            .map(|_| self.reader.get_chunk(self.x, self.z))
+            .map(|res| ([self.x, self.z], res))
             .inspect(|_| {
                 self.x += 1;
                 if self.x >= CHUNKS_PER_AXIS {

@@ -3,9 +3,11 @@ use std::{
     ops::{Deref, Index},
 };
 
-use crate::{ENTRY_SIZE, LOCATION_SIZE_FACTOR, TABLE_SIZE, check_chunk_coordinate_bounds, get_chunk_index};
+use crate::{ENTRY_SIZE, LOCATION_SIZE_FACTOR, TABLE_SIZE, try_get_chunk_index};
 
-#[derive(Debug)]
+const RAW_LOCATION_ENTRY_SIZE: usize = 4;
+
+#[derive(Debug, Clone)]
 pub(crate) struct LocationTableEntry {
     // position within the file (starting at 0) in 4096 bytes
     position: u32,
@@ -14,7 +16,7 @@ pub(crate) struct LocationTableEntry {
 }
 impl LocationTableEntry {
     /// Read the entry from bytes
-    fn from_bytes(bytes: &[u8]) -> Self {
+    fn from_bytes(bytes: &[u8; RAW_LOCATION_ENTRY_SIZE]) -> Self {
         LocationTableEntry {
             position: u32::from_be_bytes([0, bytes[0], bytes[1], bytes[2]]),
             size: bytes[3],
@@ -43,28 +45,26 @@ pub(crate) struct LocationTable {
 }
 impl LocationTable {
     /// Read the location table 
-    pub(crate) fn read<R: Read>(reader: &mut R) -> std::io::Result<Self> {
-        let mut buf = [0u8; TABLE_SIZE * ENTRY_SIZE];
-        reader.read_exact(&mut buf)?;
-
-        // Not all that happy with using a Vec here (array could work to, because constant-tiem size)
+    pub fn read<R: Read>(reader: &mut R) -> std::io::Result<Self> {
+        // Not all that happy with using a Vec here (array could work too, because constant-item size)
         // but I can't really work safely with uninitialised arrays in Rust :(
         // TODO: Consider using one of the std::array functions to create this as a Box<[LocationTableEntry; TABLE_SIZE]> instead.
         let mut location_table = Vec::with_capacity(TABLE_SIZE);
-        for i in 0..TABLE_SIZE {
-            let pos = i * 4;
-            location_table.push(LocationTableEntry::from_bytes(&buf[pos..pos + 4]))
+        for _ in 0..TABLE_SIZE {
+            let mut buf = [0u8; RAW_LOCATION_ENTRY_SIZE];
+            reader.read_exact(&mut buf)?;
+            location_table.push(LocationTableEntry::from_bytes(&buf))
         }
         Ok(LocationTable {
             internal: location_table,
         })
     }
-}
-impl Index<usize> for LocationTable {
-    type Output = LocationTableEntry;
 
-    fn index(&self, index: usize) -> &Self::Output {
-        &self.internal[index]
+    /// Get the entry in the location table for the specified chunk coordinates.
+    /// Returns [`None`] if the coordinates are out of bounds.
+    pub fn get_entry(&self, chunk_x: u8, chunk_z: u8) -> Option<&LocationTableEntry> {
+        try_get_chunk_index(chunk_x, chunk_z)
+            .map(|i| &self.internal[i])
     }
 }
 
@@ -93,11 +93,8 @@ impl TimestampTable {
     /// 
     /// Returns [`None`] if the given chunk coordinates are out of bounds.
     pub fn get_timestamp(&self, chunk_x: u8, chunk_z: u8) -> Option<ChunkTimestamp> {
-        if check_chunk_coordinate_bounds(chunk_x, chunk_z) {
-            None
-        } else {
-            Some(self.internal[get_chunk_index(chunk_x, chunk_z)])
-        }
+        try_get_chunk_index(chunk_x, chunk_z)
+            .map(|i| self.internal[i])
     }
 }
 impl Index<usize> for TimestampTable {
