@@ -3,7 +3,7 @@ use std::{
     ops::{Deref, Index},
 };
 
-use crate::{ENTRY_SIZE, LOCATION_SIZE_FACTOR, TABLE_SIZE};
+use crate::{ENTRY_SIZE, LOCATION_SIZE_FACTOR, TABLE_SIZE, check_chunk_coordinate_bounds, get_chunk_index};
 
 #[derive(Debug)]
 pub(crate) struct LocationTableEntry {
@@ -87,6 +87,17 @@ impl TimestampTable {
         Ok(TimestampTable {
             internal: timestamp_table,
         })
+    }
+
+    /// Get the timestamp for a given chunk.
+    /// 
+    /// Returns [`None`] if the given chunk coordinates are out of bounds.
+    pub fn get_timestamp(&self, chunk_x: u8, chunk_z: u8) -> Option<ChunkTimestamp> {
+        if check_chunk_coordinate_bounds(chunk_x, chunk_z) {
+            None
+        } else {
+            Some(self.internal[get_chunk_index(chunk_x, chunk_z)])
+        }
     }
 }
 impl Index<usize> for TimestampTable {
