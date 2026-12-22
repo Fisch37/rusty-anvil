@@ -9,7 +9,7 @@ pub use crate::chunks::{
 pub use metadata::{TimestampTable, ChunkTimestamp};
 
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 
 use crate::{
     error::ChunkLoadError,
@@ -24,6 +24,7 @@ pub mod metadata;
 const TABLE_SIZE: usize = 1024;
 /// TODO: Purpose? (suspect already but must confirm)
 const ENTRY_SIZE: usize = 4;
+const BLOCK_SIZE: usize = TABLE_SIZE * ENTRY_SIZE;
 // These ones are pretty clear.
 const LOCATION_SIZE_FACTOR: usize = 4096;
 const CHUNKS_PER_AXIS: u8 = 32;
@@ -35,14 +36,15 @@ const CHUNKS_PER_AXIS: u8 = 32;
 /// Accessing either of those tables is a zero-cost action,
 /// but accessing the data of a chunk may require file I/O.
 pub struct RegionFileReader<R: Read + Seek> {
-    reader: R,
+    reader: BufReader<R>,
     location_table: LocationTable,
     timestamp_table: TimestampTable,
 }
 impl<R: Read + Seek> RegionFileReader<R> {
     /// Creates a new reader, wrapping the passed... reader.
     /// 
-    /// Note that the reader is not buffered internally, so a buffer may be reasonable.
+    /// Note that the reader is buffered internally
+    /// so no external buffer should be needed.
     /// 
     /// Returns a [`std::io::Error`] if loading either the location table or the timestamp table failed.
     pub fn create(mut reader: R) -> std::io::Result<Self> {
@@ -50,7 +52,8 @@ impl<R: Read + Seek> RegionFileReader<R> {
         Ok(RegionFileReader {
             location_table: LocationTable::read(&mut reader)?,
             timestamp_table: TimestampTable::read(&mut reader)?,
-            reader, // order is weird because of mutable borrows above
+            // order is weird because of mutable borrows above
+            reader: BufReader::with_capacity(BLOCK_SIZE, reader),
         })
     }
 
