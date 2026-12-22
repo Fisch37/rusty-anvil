@@ -5,6 +5,7 @@ use crate::ChunkStatus;
 
 /// Collection of all errors that may occur while loading a chunk.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ChunkLoadError {
     /// Used when the user requests a chunk of a specific index, but that section index is out of bounds.
     MissingSection,
@@ -17,6 +18,8 @@ pub enum ChunkLoadError {
     /// Note that this is different from a chunk having started generating, but never completing the first generation step.
     /// Such chunks are instead marked with [`ChunkStatus::Empty`].
     ChunkDoesNotExist,
+    /// Used when a passed coordinate argument is out of bounds.
+    CoordinatesOutOfBounds,
     /// An I/O error occurred while trying to read from the file.
     IOError(std::io::Error),
     /// The chunk exists, but its data is compressed with an unsupported format (such as format 127: custom)

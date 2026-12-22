@@ -66,6 +66,8 @@ impl<R: Read + Seek> RegionFileReader<R> {
     /// 
     /// If you need access to the block and subchunk data, use [`LoadedChunk`].
     pub fn get_chunk(&mut self, chunk_x: u8, chunk_z: u8) -> Result<Chunk, ChunkLoadError> {
+        check_chunk_coordinate_bounds(chunk_x, chunk_z)
+            .ok_or(ChunkLoadError::CoordinatesOutOfBounds)?;
         let location = &self.location_table[get_chunk_index(chunk_x, chunk_z)];
 
         let (seek, size) = location.to_offset_form();
