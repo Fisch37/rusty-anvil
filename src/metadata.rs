@@ -1,9 +1,9 @@
 use std::{
     io::Read,
-    ops::{Deref, Index},
+    ops::Index,
 };
 
-use crate::{ENTRY_SIZE, LOCATION_SIZE_FACTOR, TABLE_SIZE, try_get_chunk_index};
+use crate::{ENTRY_SIZE, LOCATION_SIZE_FACTOR, TABLE_SIZE, CHUNKS_PER_AXIS, try_get_chunk_index};
 
 const RAW_LOCATION_ENTRY_SIZE: usize = 4;
 
@@ -67,6 +67,26 @@ impl LocationTable {
             .map(|i| &self.internal[i])
     }
 }
+impl Index<[u8; 2]> for LocationTable {
+    type Output = LocationTableEntry;
+
+    fn index(&self, [chunk_x, chunk_z]: [u8; 2]) -> &Self::Output {
+        self.get_entry(chunk_x, chunk_z)
+            .unwrap_or_else(|| {
+                panic!("Index out of bounds. The max value is [{CHUNKS_PER_AXIS},{CHUNKS_PER_AXIS}], but the index was [{chunk_x},{chunk_z}]")
+            })
+    }
+}
+impl Index<(u8, u8)> for LocationTable {
+    type Output = LocationTableEntry;
+
+    fn index(&self, (chunk_x, chunk_z): (u8, u8)) -> &Self::Output {
+        self.get_entry(chunk_x, chunk_z)
+            .unwrap_or_else(|| {
+                panic!("Index out of bounds. The max value is ({CHUNKS_PER_AXIS},{CHUNKS_PER_AXIS}), but the index was ({chunk_x},{chunk_z})")
+            })
+    }
+}
 
 pub type ChunkTimestamp = i32;
 
@@ -93,31 +113,32 @@ impl TimestampTable {
     /// 
     /// Returns [`None`] if the given chunk coordinates are out of bounds.
     pub fn get_timestamp(&self, chunk_x: u8, chunk_z: u8) -> Option<ChunkTimestamp> {
+        self.get_timestamp_ref(chunk_x, chunk_z).copied()
+    }
+
+    fn get_timestamp_ref(&self, chunk_x: u8, chunk_z: u8) -> Option<&ChunkTimestamp> {
         try_get_chunk_index(chunk_x, chunk_z)
-            .map(|i| self.internal[i])
+            .map(|i| &self.internal[i])
     }
 }
-impl Index<usize> for TimestampTable {
+
+impl Index<[u8; 2]> for TimestampTable {
     type Output = ChunkTimestamp;
 
-    fn index(&self, index: usize) -> &Self::Output {
-        &self.internal[index]
+    fn index(&self, [chunk_x, chunk_z]: [u8; 2]) -> &Self::Output {
+        self.get_timestamp_ref(chunk_x, chunk_z)
+            .unwrap_or_else(|| {
+                panic!("Index out of bounds. The max value is [{CHUNKS_PER_AXIS},{CHUNKS_PER_AXIS}], but the index was [{chunk_x},{chunk_z}]")
+            })
     }
 }
-impl From<TimestampTable> for Vec<ChunkTimestamp> {
-    fn from(value: TimestampTable) -> Self {
-        value.internal
-    }
-}
-impl AsRef<Vec<ChunkTimestamp>> for TimestampTable {
-    fn as_ref(&self) -> &Vec<ChunkTimestamp> {
-        self.deref()
-    }
-}
-impl Deref for TimestampTable {
-    type Target = Vec<ChunkTimestamp>;
+impl Index<(u8, u8)> for TimestampTable {
+    type Output = ChunkTimestamp;
 
-    fn deref(&self) -> &Self::Target {
-        &self.internal
+    fn index(&self, (chunk_x, chunk_z): (u8, u8)) -> &Self::Output {
+        self.get_timestamp_ref(chunk_x, chunk_z)
+            .unwrap_or_else(|| {
+                panic!("Index out of bounds. The max value is ({CHUNKS_PER_AXIS},{CHUNKS_PER_AXIS}), but the index was ({chunk_x},{chunk_z})")
+            })
     }
 }
