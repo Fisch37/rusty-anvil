@@ -64,6 +64,8 @@ impl<R: Read + Seek> RegionFileReader<R> {
 
     /// Read the selected chunk's data. Note that this only loads and parses the chunk's NBT data.
     /// 
+    /// Errors with [`ChunkLoadError::CoordinatesOutOfBounds`] if the arguments are out of bounds.
+    /// 
     /// If you need access to the block and subchunk data, use [`LoadedChunk`].
     pub fn get_chunk(&mut self, chunk_x: u8, chunk_z: u8) -> Result<Chunk, ChunkLoadError> {
         let location = self.location_table.get_entry(chunk_x, chunk_z)
@@ -85,12 +87,12 @@ impl<R: Read + Seek> RegionFileReader<R> {
     /// The iterator also returns the coordinates of each chunk in `[x, z]` format.
     pub fn get_chunks(
         &mut self,
-    ) -> impl Iterator<Item = ([u8; 2], Result<Chunk, ChunkLoadError>)> {
-        ChunkIterator {
-            x: 0,
-            z: 0,
-            reader: self,
-        }
+    ) -> ChunkIterator<'_, R> {
+        ChunkIterator::new(
+            self,
+            0,
+            0,
+        )
     }
 }
 impl<R: Read + Seek> AsRef<TimestampTable> for RegionFileReader<R> {
@@ -110,24 +112,94 @@ fn try_get_chunk_index(chunk_x: u8, chunk_z: u8) -> Option<usize> {
 }
 
 /// Iterator over all chunks in a region file in x-first, z-second order.
-pub(crate) struct ChunkIterator<'a, R: Read + Seek> {
+pub struct ChunkIterator<'a, R: Read + Seek> {
     x: u8,
+    x_end: u8,
     z: u8,
+    z_end: u8,
     reader: &'a mut RegionFileReader<R>,
+}
+impl<'a, R: Read + Seek> ChunkIterator<'a, R> {
+    fn new(reader: &'a mut RegionFileReader<R>, x: u8, z: u8) -> Self {
+        Self {
+            x,
+            x_end: CHUNKS_PER_AXIS,
+            z,
+            z_end: CHUNKS_PER_AXIS,
+            reader
+        }
+    }
+
+    /// Set the current position of the iterator.
+    /// 
+    /// If the chunk input is out of bounds
+    /// or would seek past the end of the iterator,
+    /// the iterator position remains unchanged
+    /// and an [`Err`] is returned.
+    pub fn seek(&mut self, chunk_x: u8, chunk_z: u8) -> Result<(), ()> {
+        try_get_chunk_index(chunk_x, chunk_z).ok_or(())?;
+        if chunk_z < self.z_end || chunk_x < self.x_end {
+            return Err(());
+        }
+        self.x = chunk_x;
+        self.z = chunk_z;
+        Ok(())
+    }
+
+    /// Resets the iterator to its initial state.
+    pub fn reset(&'a mut self) {
+        *self = self.reader.get_chunks();
+    }
+
+    fn has_next(&self) -> bool {
+        self.x < self.x_end && self.z < self.z_end
+    }
 }
 impl<'a, R: Read + Seek> Iterator for ChunkIterator<'a, R> {
     type Item = ([u8; 2], Result<Chunk, ChunkLoadError>);
 
     fn next(&mut self) -> Option<Self::Item> {
-        try_get_chunk_index(self.x, self.z)
-            .map(|_| self.reader.get_chunk(self.x, self.z))
-            .map(|res| ([self.x, self.z], res))
-            .inspect(|_| {
-                self.x += 1;
-                if self.x >= CHUNKS_PER_AXIS {
-                    self.x = 0;
-                    self.z += 1;
-                }
-            })
+        if !self.has_next() {
+            return None;
+        }
+        Some((
+            [self.x, self.z],
+            self.reader.get_chunk(self.x, self.z)
+                .inspect(|_| {
+                    self.x += 1;
+                    if self.x >= CHUNKS_PER_AXIS {
+                        self.x = 0;
+                        self.z += 1;
+                    }
+                })
+                .inspect_err(|e| match e {
+                    &ChunkLoadError::CoordinatesOutOfBounds => panic!("Position of ChunkIterator should always be in bounds"),
+                    _ => { }
+                })
+        ))
+    }
+}
+// TODO: Test this a lot
+//  Might be a good subject for trying out fuzzers.
+//  Random input would just be a sequence of `next` vs `next_back` calls (basically a sequence of bools)
+impl<'a, R: Read + Seek> DoubleEndedIterator for ChunkIterator<'a, R> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        if !self.has_next() {
+            return None;
+        }
+        let (x, z) = self.x_end.checked_sub(1)
+            .map(|x| (x, self.z_end))
+            .unwrap_or_else(|| (CHUNKS_PER_AXIS, self.z_end - 1))
+            ;
+        self.x_end = x;
+        self.z_end = z;
+        Some((
+            [x, z],
+            self.reader.get_chunk(x, z)
+                .inspect_err(|e| match e {
+                    &ChunkLoadError::CoordinatesOutOfBounds => panic!("Position of ChunkIterator (end) should always be in bounds"),
+                    _ => { }
+                })
+        ))
     }
 }
