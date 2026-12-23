@@ -146,12 +146,6 @@ impl Chunk {
             };
         }
         let nbt = Nbt::read(&mut decompressed)?;
-        // This is not a nice way to do it and fails various safetys.
-        //  However: I don't care (right now)
-        // FIXME: Don't.
-        let _ = nbt
-            .get_compound(HEIGHTMAPS_KEY)
-            .ok_or_else(malformed_chunk_str("Chunk has no heightmaps"))?;
         Ok(Chunk {
             status: nbt
                 .get_string(STATUS_KEY)
