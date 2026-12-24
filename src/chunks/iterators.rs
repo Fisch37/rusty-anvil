@@ -1,7 +1,40 @@
-use crate::chunks::{
-    sections::{BlockState, SectionBlocks},
-    utils::{calculate_bits_per_block, unpack_value},
-};
+use crab_nbt::NbtTag;
+
+use crate::{chunks::{
+    sections::{BlockState, ChunkSection, SectionBlocks}, utils::{calculate_bits_per_block, unpack_value},
+}, error::ChunkLoadError};
+
+/// Iterates through the given raw section data and parses it
+pub struct SectionIterator<I> {
+    section_tags: I,
+}
+impl<I> SectionIterator<I> {
+    pub(crate) fn new(section_tags: I) -> Self {
+        SectionIterator {
+            section_tags
+        }
+    }
+}
+impl<'a, I> Iterator for SectionIterator<I>
+    where I: Iterator<Item = &'a NbtTag>
+{
+    type Item = Result<ChunkSection<'a>, ChunkLoadError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.section_tags.next().map(ChunkSection::from_tag)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.section_tags.size_hint()
+    }
+}
+impl<'a, I> ExactSizeIterator for SectionIterator<I>
+    where I: Iterator<Item = &'a NbtTag> + ExactSizeIterator
+{
+    fn len(&self) -> usize {
+        self.section_tags.len()
+    }
+}
 
 /// Iterator over all blocks in a section
 /// in x-first, z-second, y-third order, starting from [0, 0, 0].

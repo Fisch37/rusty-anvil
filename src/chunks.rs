@@ -6,6 +6,7 @@ use enum_utils::TryFromRepr;
 use flate2::bufread::{GzDecoder, ZlibDecoder};
 
 use crate::chunks::heightmaps::{Heightmap, HeightmapType};
+use crate::chunks::iterators::SectionIterator;
 use crate::chunks::sections::{BlockState, ChunkSection};
 use crate::error::ChunkLoadError::*;
 use crate::error::{ChunkLoadError, malformed_chunk_str};
@@ -174,11 +175,11 @@ impl Chunk {
     // However it might be prudent to investigate the possibility of a different behaviour in the future.
     pub fn get_subchunks(&self) -> Result<SectionIterator<impl Iterator<Item = &NbtTag>>, ChunkLoadError> {
         let lowest_y = self.data.get_int("yPos").map(|x| x as i8);
-        self.get_sections().map(|sections| SectionIterator {
+        self.get_sections().map(|sections| SectionIterator::new(
             // FIXME: LoadedChunks drop some impossible subchunks silently
             //  This is a patch to fix some chunks with a y=-5 section failing to parse.
             //  If this library develops into a full MC-anvil manipulator, this is probably bad.
-            section_tags: sections.iter()
+            sections.iter()
                 .skip_while(move |&x|
                     x.extract_compound().is_some_and(|c|
                         c.get_byte("Y").is_some_and(|test_y| 
@@ -186,7 +187,7 @@ impl Chunk {
                         )
                     )
                 )
-        })
+        ))
     }
 
     /// Get a subchunk located at the current index. 
@@ -194,7 +195,8 @@ impl Chunk {
     /// Since there is no guarantee for the order or starting subchunk,
     /// it is often better to use [`Self::load`] instead.
     pub fn get_subchunk(&self, index: usize) -> Result<ChunkSection<'_>, ChunkLoadError> {
-        parse_chunk_section(self.get_sections()?.get(index).ok_or(MissingSection)?)
+        self.get_sections()?.get(index).ok_or(MissingSection)
+            .and_then(ChunkSection::from_tag)
     }
 
     /// Gets a list of all raw section data.
@@ -211,37 +213,6 @@ impl Chunk {
             .unwrap()
             .get_long_array(heightmap.get_identifier())
             .map(Heightmap::new)
-    }
-}
-
-fn parse_chunk_section<'a>(tag: &'a NbtTag) -> Result<ChunkSection<'a>, ChunkLoadError> {
-    tag.extract_compound()
-        .ok_or_else(malformed_chunk_str("Chunk section is not a compound"))
-        .and_then(ChunkSection::new)
-}
-
-/// Iterates through the given raw section data and parses it
-pub struct SectionIterator<I> {
-    section_tags: I,
-}
-impl<'a, I> Iterator for SectionIterator<I>
-    where I: Iterator<Item = &'a NbtTag>
-{
-    type Item = Result<ChunkSection<'a>, ChunkLoadError>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.section_tags.next().map(parse_chunk_section)
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        self.section_tags.size_hint()
-    }
-}
-impl<'a, I> ExactSizeIterator for SectionIterator<I>
-    where I: Iterator<Item = &'a NbtTag> + ExactSizeIterator
-{
-    fn len(&self) -> usize {
-        self.section_tags.len()
     }
 }
 

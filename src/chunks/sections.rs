@@ -25,6 +25,12 @@ impl<'a> ChunkSection<'a> {
             blocks: SectionBlocks::new(compound.get_compound("block_states").ok_or(ChunkLoadError::EmptySection)?)?,
         })
     }
+
+    pub(crate) fn from_tag(tag: &'a NbtTag) -> Result<Self, ChunkLoadError> {
+        tag.extract_compound()
+            .ok_or_else(malformed_chunk_str("Chunk section is not a compound"))
+            .and_then(ChunkSection::new)
+    }
 }
 
 /// An accessor for block data contained in a subchunk.
