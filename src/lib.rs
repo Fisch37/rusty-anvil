@@ -7,6 +7,7 @@ pub use crate::chunks::{
     sections::BlockState,
 };
 pub use metadata::{TimestampTable, ChunkTimestamp};
+pub use data_version::DataVersion;
 
 
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -19,6 +20,7 @@ use crate::{
 pub mod chunks;
 pub mod error;
 pub mod metadata;
+mod data_version;
 
 /// TODO: Purpose?
 const TABLE_SIZE: usize = 1024;

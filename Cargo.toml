@@ -4,7 +4,7 @@ version = "0.1.2"
 edition = "2024"
 
 [dependencies]
-enum-utils = ">=0.1.2"
+derive_more = { version = "2.1.1", features = [ "full" ] }
 
 flate2 = ">=1.1.4"
 lz4 = ">=1.28.1"

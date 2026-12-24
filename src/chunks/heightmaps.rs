@@ -1,7 +1,6 @@
-use crate::chunks::utils::{get_index_offset_form, unpack_value};
+use crate::{DataVersion, chunks::{SUBCHUNK_SIZE, utils::{get_index_offset_form, unpack_value}}};
 
 const BITS_PER_VALUE: u8 = 9;
-const HEIGHTMAP_LENGTH: u16 = 16 * 16;
 
 /// The different types of heightmaps that may exist in a chunk.
 #[non_exhaustive]
@@ -25,78 +24,89 @@ impl HeightmapType {
 /// A heightmap in borrowed form
 #[derive(Clone, Copy)]
 pub struct Heightmap<'a> {
+    data_version: DataVersion,
     data: &'a Vec<i64>,
 }
 impl<'a> Heightmap<'a> {
     /// Create a new heightmap from a packed format.
     /// See the [chunk data format](https://minecraft.wiki/w/Chunk_format) for more.
-    pub fn new(data: &'a Vec<i64>) -> Self {
-        Heightmap { data }
+    pub fn new(data_version: DataVersion, data: &'a Vec<i64>) -> Self {
+        Heightmap { data_version, data }
     }
 
     /// Returns the distance from the world floor at the relative xz position in a chunk.
-    /// Note that the resulting value is unsigned and thus may require subtracting a constant
-    /// depending on the data version of the chunk.
-    /// 
-    /// For versions 1.18+ that constant would be 64.
-    pub fn get_at(&self, x: u8, z: u8) -> u16 {
+    pub fn get_raw(&self, x: u8, z: u8) -> Option<u16> {
+        if !(x < 16 && z < 16) {
+            return None
+        }
         let i = x as u16 + (z as u16) * 16;
         let (index, offset) = get_index_offset_form(i, BITS_PER_VALUE, i64::BITS as u8);
-        unpack_value(self.data[index], offset, BITS_PER_VALUE).try_into().unwrap()
+        Some(
+            unpack_value(self.data[index], offset, BITS_PER_VALUE).try_into().unwrap()
+        )
+    }
+
+    /// Returns the logical y-height at the relative xz position in a chunk.
+    /// 
+    /// If you need the distance from the world floor, use [`Heightmap::get_raw`] instead.
+    pub fn get(&self, x: u8, z: u8) -> Option<i16> {
+        self.get_raw(x, z)
+            .map(|x| x as i16 + self.data_version.heightmap_offset())
+    }
+
+    /// Returns an iterator over this heightmap in x first, z second order.
+    pub fn iter(&self) -> HeightmapIterator<'_, i16> {
+        HeightmapIterator::new(self, Heightmap::get)
+    }
+
+    /// Returns an iterator over this heightmap in x first, z second order.
+    /// 
+    /// This iterator returns the raw height from the world floor.
+    pub fn iter_raw(&self) -> HeightmapIterator<'_, u16> {
+        HeightmapIterator::new(self, Heightmap::get_raw)
     }
 }
-impl<'a> IntoIterator for &'a Heightmap<'a> {
-    type Item = u16;
 
-    type IntoIter = HeightmapIterator<'a>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        HeightmapIterator {
-            data: self.data,
-            i: 0,
-            index: 0,
-            offset: 0,
-        }
-    }
-}
+type HeightmapGetter<'a, T> = fn(&'a Heightmap<'a>, u8, u8) -> Option<T>;
 
 /// An iterator over all positions in this chunk and their corresponding heightmap.
-/// 
-/// Note that the values returned by this iterator are unsigned.
-/// Depending on the version, a different constant will have to be subtracted to get
-/// the correct ingame height.
-pub struct HeightmapIterator<'a> {
-    data: &'a Vec<i64>,
-    i: u16,
-    index: usize,
-    offset: u8,
+pub struct HeightmapIterator<'a, T> {
+    heightmap: &'a Heightmap<'a>,
+    x: u8,
+    z: u8,
+    getter_fn: HeightmapGetter<'a, T>
 }
-impl<'a> HeightmapIterator<'a> {
+impl<'a, T> HeightmapIterator<'a, T> {
+    fn new(heightmap: &'a Heightmap<'a>, getter_fn: HeightmapGetter<'a, T>) -> Self {
+        Self { heightmap, x: 0, z: 0, getter_fn }
+    }
+
     /// Wraps this iterator and returns a new iterator, providing chunk-relative [x, z] coordinates
     /// with the corresponding height.
-    pub fn with_coordinates(self) -> impl Iterator<Item = ([u8; 2], u16)> {
-        self.enumerate()
-            .map(|(i, height)| ([(i % 16) as u8, (i / 16) as u8], height))
+    pub fn with_coordinates(self) -> impl Iterator<Item = ([u8; 2], T)> {
+        struct Wrapper<'b, T>(HeightmapIterator<'b, T>);
+        impl<'b, T> Iterator for Wrapper<'b, T> {
+            type Item = ([u8; 2], T);
+        
+            fn next(&mut self) -> Option<Self::Item> {
+                let pos = [self.0.x, self.0.z];
+                self.0.next().map(|h| (pos, h))
+            }
+        }
+        Wrapper(self)
     }
 }
-impl<'a> Iterator for HeightmapIterator<'a> {
-    type Item = u16;
+impl<'a, T> Iterator for HeightmapIterator<'a, T> {
+    type Item = T;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.i >= HEIGHTMAP_LENGTH {
-            return None;
-        }
-        let result = self
-            .data
-            .get(self.index)
-            .map(|x| unpack_value(*x, self.offset, BITS_PER_VALUE))
-            .map(|x| x.try_into().unwrap());
-        self.offset += 1;
-        if self.offset >= (i64::BITS as u8 / BITS_PER_VALUE) {
-            self.offset = 0;
-            self.index += 1;
-        }
-        self.i += 1;
-        result
+        (self.getter_fn)(self.heightmap, self.x, self.z)
+            .inspect(|_| {
+                self.x += 1;
+                if self.x >= SUBCHUNK_SIZE as u8 {
+                    self.x = 0;
+                    self.z += 1;
+                }
+            })
     }
 }

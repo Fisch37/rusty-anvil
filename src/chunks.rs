@@ -2,9 +2,10 @@ use std::io::Read;
 
 use bytes::{Buf, Bytes};
 use crab_nbt::{Nbt, NbtTag};
-use enum_utils::TryFromRepr;
+use derive_more::TryFrom;
 use flate2::bufread::{GzDecoder, ZlibDecoder};
 
+use crate::DataVersion;
 use crate::chunks::heightmaps::{Heightmap, HeightmapType};
 use crate::chunks::iterators::SectionIterator;
 use crate::chunks::sections::{BlockState, ChunkSection};
@@ -16,12 +17,13 @@ pub mod iterators;
 pub mod sections;
 mod utils;
 
-const CHUNK_HEIGHT: i16 = 16;
+const SUBCHUNK_SIZE: i16 = 16;
 
 /// A supported compression format.
-#[derive(Debug, TryFromRepr)]
+#[derive(Debug, TryFrom)]
 #[repr(u8)]
 #[non_exhaustive]
+#[try_from(repr)]
 pub enum CompressionFormat {
     Gzip = 1,
     Zlib = 2,
@@ -100,6 +102,7 @@ const STATUS_KEY: &str = "Status";
 #[derive(Debug)]
 pub struct Chunk {
     pub status: ChunkStatus,
+    pub data_version: DataVersion,
     pub data: Nbt,
 }
 impl Chunk {
@@ -153,6 +156,10 @@ impl Chunk {
                 .ok_or_else(malformed_chunk_str("Chunk has no status"))?
                 .as_str()
                 .try_into()?,
+            data_version: nbt.get_int("DataVersion")
+                .and_then(|x| u32::try_from(x).ok())
+                .map(DataVersion::from)
+                .ok_or_else(malformed_chunk_str("Chunk has no data version or data version is negative"))?,
             data: nbt,
         })
     }
@@ -212,7 +219,7 @@ impl Chunk {
             .get_compound(HEIGHTMAPS_KEY)
             .unwrap()
             .get_long_array(heightmap.get_identifier())
-            .map(Heightmap::new)
+            .map(|data| Heightmap::new(self.data_version, data))
     }
 }
 
@@ -228,10 +235,10 @@ impl<'a> LoadedChunk<'a> {
     pub fn get_block(&'a self, x: u8, y: i16, z: u8) -> Option<&'a BlockState<'a>> {
         // FIXME: This code assumes that the contained chunk sections are ordered.
         //  This is not guaranteed to be the case.
-        let lowest_y = self.sections[0].y as i16 * CHUNK_HEIGHT;
-        let target_section: usize = ((y - lowest_y) / CHUNK_HEIGHT).try_into().ok()?;
+        let lowest_y = self.sections[0].y as i16 * SUBCHUNK_SIZE;
+        let target_section: usize = ((y - lowest_y) / SUBCHUNK_SIZE).try_into().ok()?;
         let target_section = self.sections.get(target_section)?;
-        let chunk_relative_y: u8 = (y - (target_section.y as i16 * CHUNK_HEIGHT))
+        let chunk_relative_y: u8 = (y - (target_section.y as i16 * SUBCHUNK_SIZE))
             .try_into().expect("mathematical error in rusty-anvil: Failed to convert y coordinate into chunk-relative y");
         Some(target_section.blocks.get_block(x, chunk_relative_y, z))
     }
